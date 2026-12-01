@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest'
-import { BlockController, ManifestApp, evaluate, isVisible } from '../src'
+import { BlockController, ManifestApp, evaluate, expandBlocks, isVisible, primaryPlayer } from '../src'
 import { CallError, FakeCaller } from './fakeCaller'
 import { exampleManifest } from './exampleApp'
 
@@ -145,6 +145,77 @@ describe('runtime', () => {
     expect(caller.calls.filter((c) => c.procedure === set)).toHaveLength(1)
     await caller.respond(set, { result: 55 })
     expect(level.state.value).toBe(55)
+  })
+
+  test('primaryPlayer picks the playing player, then a paused one', () => {
+    expect(primaryPlayer(null)).toBeUndefined()
+    expect(primaryPlayer({})).toBeUndefined()
+    const players: Record<string, unknown> = {
+      'org.mpris.MediaPlayer2.stopped': { playback_status: 'Stopped', title: 'Old' },
+      'org.mpris.MediaPlayer2.paused': { playback_status: 'Paused', title: 'Later' },
+      'org.mpris.MediaPlayer2.playing': { playback_status: 'Playing', title: 'Now' },
+    }
+    expect(primaryPlayer(players)!.name).toBe('org.mpris.MediaPlayer2.playing')
+    delete players['org.mpris.MediaPlayer2.playing']
+    expect(primaryPlayer(players)!.name).toBe('org.mpris.MediaPlayer2.paused')
+    // On a tie, the player last acted on stays chosen.
+    players['org.mpris.MediaPlayer2.other'] = { playback_status: 'Paused', title: 'Other' }
+    expect(primaryPlayer(players, 'org.mpris.MediaPlayer2.other')!.name).toBe('org.mpris.MediaPlayer2.other')
+  })
+
+  test('media acts on the primary player, then reads the players again', async () => {
+    const players = 'com.example.mpris.players'
+    const next = 'com.example.mpris.next'
+    const app = expandBlocks({
+      media: {
+        include: 'app-engine/blocks/media.yaml',
+        players,
+        previous: 'com.example.mpris.previous',
+        play_pause: 'com.example.mpris.playpause',
+        next,
+      },
+    })
+    const media = new BlockController(app.media.block, {}, caller.call)
+    void media.mount()
+    await caller.respond(players, { result: { spotify: { playback_status: 'Playing', title: 'Song' } } })
+    const player = primaryPlayer(media.eval(media.component.players))!
+    expect(player.name).toBe('spotify')
+
+    void media.act('on_next', { player: player.name })
+    expect(caller.calls.at(-1)!.procedure).toBe(next)
+    expect(caller.calls.at(-1)!.arg).toBe('spotify')
+    await caller.respond(next)
+    expect(caller.calls.at(-1)!.procedure).toBe(players)
+    await caller.respond(players, { result: { spotify: { playback_status: 'Playing', title: 'Next song' } } })
+    expect(primaryPlayer(media.state.players)!.info.title).toBe('Next song')
+    expect(media.state.player).toBe('spotify')
+
+    // With no player known, the controls act on every player.
+    void media.act('on_next', { player: undefined })
+    expect(caller.calls.at(-1)!.arg).toBeUndefined()
+  })
+
+  test('a refresh keeps the block usable', async () => {
+    const read = 'com.example.level.get'
+    const level = new BlockController(
+      {
+        state: { value: null },
+        on_mount: { call: read, on_result: { set: { value: { bind: 'result' } } } },
+        refresh: 0.01,
+        component: { type: 'text' },
+      },
+      {},
+      caller.call,
+    )
+    void level.mount()
+    await caller.respond(read, { result: 1 })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    // The refresh is in flight, yet the block isn't busy, and no second refresh starts.
+    expect(caller.calls.filter((c) => c.procedure === read)).toHaveLength(2)
+    expect(level.busy).toBe(false)
+    await caller.respond(read, { result: 2 })
+    expect(level.state.value).toBe(2)
+    level.dispose()
   })
 
   test('ignores responses after unmount', async () => {

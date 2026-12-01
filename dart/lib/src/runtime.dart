@@ -122,6 +122,29 @@ dynamic evaluate(dynamic value, Map<String, dynamic> scope) {
   return value;
 }
 
+/// The player that media controls act on, from [players] by name as `mpris.players` returns
+/// them: playing first, then paused, then one with a title or controls, and [preferred] (the
+/// one last acted on) on a tie. Null when there are none.
+({String name, Map<String, dynamic> info})? primaryPlayer(dynamic players, [dynamic preferred]) {
+  if (players is! Map) return null;
+  ({String name, Map<String, dynamic> info})? best;
+  var bestScore = -1;
+  for (final entry in players.entries) {
+    final info = entry.value is Map ? (entry.value as Map).cast<String, dynamic>() : <String, dynamic>{};
+    final status = info['playback_status']?.toString() ?? '';
+    var score = 0;
+    if (status == 'Playing') score += 100;
+    if (status.isNotEmpty && status != 'Stopped') score += 40;
+    if ((info['title']?.toString() ?? '').isNotEmpty) score += 30;
+    if (['can_go_next', 'can_go_previous', 'can_play', 'can_pause'].any((key) => info[key] == true)) score += 10;
+    if (score > bestScore || (score == bestScore && entry.key == preferred)) {
+      best = (name: entry.key.toString(), info: info);
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 /// Whether a child with [visible] shows, given the renderer's [context].
 bool isVisible(dynamic visible, Map<String, dynamic> context) =>
     visible == null || evaluate(visible, {'context': context}) == true;
@@ -171,7 +194,7 @@ class BlockController extends ChangeNotifier {
     final seconds = _block['refresh'];
     if (seconds is num && seconds > 0) {
       _refresh = Timer.periodic(Duration(milliseconds: (seconds * 1000).round()), (_) {
-        if (!busy) _run(_block['on_mount'], _scope);
+        if (!busy && !_refreshing) _refreshQuietly();
       });
     }
   }
@@ -189,7 +212,27 @@ class BlockController extends ChangeNotifier {
     await _run(component['on_change'], {..._scope, 'value': value});
   }
 
-  Future<void> _run(dynamic action, Map<String, dynamic> scope) async {
+  /// Whether a refresh is in flight. Refreshes don't set [busy], so the block stays usable.
+  bool _refreshing = false;
+
+  Future<void> _refreshQuietly() async {
+    _refreshing = true;
+    try {
+      await _run(_block['on_mount'], _scope, quiet: true);
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  /// Runs the component's action under [key], such as `on_next`, with [values] in scope,
+  /// unless a call is already in flight.
+  Future<void> act(String key, [Map<String, dynamic> values = const {}]) async {
+    if (busy) return;
+    await _run(component[key], {..._scope, ...values});
+  }
+
+  /// Runs [action]. A [quiet] run, a refresh, doesn't show as busy.
+  Future<void> _run(dynamic action, Map<String, dynamic> scope, {bool quiet = false}) async {
     if (action is! Map || _disposed) return;
 
     final set = action['set'];
@@ -203,22 +246,29 @@ class BlockController extends ChangeNotifier {
     final procedure = action['call'];
     if (procedure is! String) return;
 
-    busy = true;
-    error = null;
-    _notify();
+    if (!quiet) {
+      busy = true;
+      error = null;
+      _notify();
+    }
     try {
       final result = await caller(procedure, action.containsKey('arg') ? evaluate(action['arg'], scope) : null);
       if (_disposed) return;
-      busy = false;
-      await _run(action['on_result'], {...scope, 'result': result});
+      // A refresh that succeeds clears an earlier failure.
+      if (quiet) {
+        error = null;
+      } else {
+        busy = false;
+      }
+      await _run(action['on_result'], {...scope, 'result': result}, quiet: quiet);
     } catch (e) {
       if (_disposed) return;
-      busy = false;
+      if (!quiet) busy = false;
       if (action['on_error'] is Map) {
         await _run(action['on_error'], {
           ...scope,
           'error': {'uri': errorUri(e)},
-        });
+        }, quiet: quiet);
       } else {
         error = e;
       }

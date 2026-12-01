@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -110,6 +111,7 @@ class _ManifestBlockViewState extends State<ManifestBlockView> {
           'text' => _ManifestText(controller: _controller, component: component),
           'slider' => _ManifestSlider(controller: _controller, component: component),
           'select' => _ManifestSelect(controller: _controller, component: component),
+          'media' => _ManifestMedia(controller: _controller, component: component),
           final type => _Unsupported('component $type'),
         };
       },
@@ -351,6 +353,116 @@ class _ManifestSelectState extends State<_ManifestSelect> {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What the most active media player is playing, with previous, play/pause and next for it. With
+/// no player known, the controls act on every player. It fits a square grid tile on a phone.
+class _ManifestMedia extends StatelessWidget {
+  const _ManifestMedia({required this.controller, required this.component});
+
+  final BlockController controller;
+  final Map<String, dynamic> component;
+
+  /// The track's art: base64 over JSON, bytes over CBOR or MessagePack. Null when it's neither.
+  static Uint8List? _art(dynamic data) {
+    if (data is Uint8List) return data;
+    if (data is List && data.isNotEmpty && data.every((byte) => byte is int && byte >= 0 && byte < 256)) {
+      return Uint8List.fromList(data.cast<int>());
+    }
+    if (data is String && data.isNotEmpty) {
+      try {
+        return base64Decode(data);
+      } on FormatException {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (controller.busy && !controller.loaded) {
+      return const Card(child: Center(child: CircularProgressIndicator(strokeWidth: 3)));
+    }
+    final player = primaryPlayer(controller.eval(component['players']), controller.eval(component['player']));
+    final info = player?.info ?? const <String, dynamic>{};
+    // MPRIS gives artists as a list.
+    String text(dynamic value) => value is List ? value.join(', ') : value?.toString() ?? '';
+    final title = text(info['title']);
+    final identity = text(info['identity']);
+    final details = [info['artist'], info['album']].map(text).where((value) => value.isNotEmpty).join('  ·  ');
+    final art = _art(info['art_data']);
+    final playing = info['playback_status'] == 'Playing';
+    final error = controller.error;
+    void Function()? act(String key) => controller.busy ? null : () => controller.act(key, {'player': player?.name});
+    const music = Icon(Icons.music_note, size: 32);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: art == null
+                  ? music
+                  : Image.memory(
+                      art,
+                      width: 32,
+                      height: 32,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => music,
+                    ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              player == null
+                  ? 'No active players'
+                  : title.isNotEmpty
+                  ? title
+                  : identity.isNotEmpty
+                  ? identity
+                  : player.name,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall,
+            ),
+            Text(
+              error?.toString() ?? details,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: error == null
+                  ? theme.textTheme.bodySmall
+                  : theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final (key, icon) in [
+                  ('on_previous', Icons.skip_previous_rounded),
+                  ('on_play_pause', playing ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded),
+                  ('on_next', Icons.skip_next_rounded),
+                ])
+                  IconButton(
+                    icon: Icon(icon),
+                    iconSize: 28,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                    onPressed: act(key),
+                  ),
+              ],
+            ),
           ],
         ),
       ),

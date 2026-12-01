@@ -26,6 +26,58 @@ component:
     call: { param: call }
     arg: { param: arg }
 ''',
+  'media': r'''
+# Shows what the most active media player is playing, with previous, play/pause and next for that player.
+# Fields: players, previous, play_pause, next, every (optional, seconds).
+# players returns each player by name: identity, title, artist, album, playback_status, art_mime_type and art_data (optional).
+# previous, play_pause and next take the player's name, or nothing for every player when none is known.
+state:
+  players: null
+  player: null
+
+on_mount:
+  call: { param: players }
+  on_result:
+    set:
+      players: { bind: result }
+
+refresh: { param: every }
+
+component:
+  type: media
+  players: { bind: state.players }
+  player: { bind: state.player }
+  on_previous:
+    set:
+      player: { bind: player }
+    call: { param: previous }
+    arg: { bind: player }
+    on_result:
+      call: { param: players }
+      on_result:
+        set:
+          players: { bind: result }
+  on_play_pause:
+    set:
+      player: { bind: player }
+    call: { param: play_pause }
+    arg: { bind: player }
+    on_result:
+      call: { param: players }
+      on_result:
+        set:
+          players: { bind: result }
+  on_next:
+    set:
+      player: { bind: player }
+    call: { param: next }
+    arg: { bind: player }
+    on_result:
+      call: { param: players }
+      on_result:
+        set:
+          players: { bind: result }
+''',
   'poll': r'''
 # Shows the result of a procedure and reads it again every few seconds, e.g. CPU or battery.
 # Fields: label (optional, shown until the first read), read, every (seconds).
