@@ -138,6 +138,29 @@ export function evaluate(value: unknown, scope: Scope): unknown {
   return value
 }
 
+/** The player that media controls act on, from `players` by name as `mpris.players` returns
+ * them: playing first, then paused, then one with a title or controls, and `preferred` (the
+ * one last acted on) on a tie. Undefined when there are none. */
+export function primaryPlayer(players: unknown, preferred?: unknown): { name: string; info: Json } | undefined {
+  if (!isMap(players)) return undefined
+  let best: { name: string; info: Json } | undefined
+  let bestScore = -1
+  for (const [name, value] of Object.entries(players)) {
+    const info = isMap(value) ? value : {}
+    const status = String(info.playback_status ?? '')
+    let score = 0
+    if (status === 'Playing') score += 100
+    if (status !== '' && status !== 'Stopped') score += 40
+    if (String(info.title ?? '') !== '') score += 30
+    if (['can_go_next', 'can_go_previous', 'can_play', 'can_pause'].some((key) => info[key] === true)) score += 10
+    if (score > bestScore || (score === bestScore && name === preferred)) {
+      best = { name, info }
+      bestScore = score
+    }
+  }
+  return best
+}
+
 /** Whether a child with `visible` shows, given the renderer's `context`. */
 export function isVisible(visible: unknown, context: Scope): boolean {
   return visible === undefined || visible === null || evaluate(visible, { context }) === true
@@ -191,7 +214,7 @@ export class BlockController {
     const seconds = this.block.refresh
     if (typeof seconds === 'number' && seconds > 0) {
       this.refresh = setInterval(() => {
-        if (!this.busy) void this.run(this.block.on_mount, this.scope)
+        if (!this.busy && !this.refreshing) void this.refreshQuietly()
       }, seconds * 1000)
     }
   }
@@ -209,12 +232,32 @@ export class BlockController {
     await this.run(this.component.on_change, { ...this.scope, value })
   }
 
+  /** Whether a refresh is in flight. Refreshes don't set `busy`, so the block stays usable. */
+  private refreshing = false
+
+  private async refreshQuietly(): Promise<void> {
+    this.refreshing = true
+    try {
+      await this.run(this.block.on_mount, this.scope, true)
+    } finally {
+      this.refreshing = false
+    }
+  }
+
+  /** Runs the component's action under `key`, such as `on_next`, with `values` in scope,
+   * unless a call is already in flight. */
+  async act(key: string, values: Scope = {}): Promise<void> {
+    if (this.busy) return
+    await this.run(this.component[key], { ...this.scope, ...values })
+  }
+
   dispose(): void {
     this.disposed = true
     clearInterval(this.refresh)
   }
 
-  private async run(action: unknown, scope: Scope): Promise<void> {
+  /** Runs `action`. A `quiet` run, a refresh, doesn't show as busy. */
+  private async run(action: unknown, scope: Scope, quiet = false): Promise<void> {
     if (!isMap(action) || this.disposed) return
 
     if (isMap(action.set)) {
@@ -224,18 +267,22 @@ export class BlockController {
     const procedure = action.call
     if (typeof procedure !== 'string') return
 
-    this.busy = true
-    this.error = null
+    if (!quiet) {
+      this.busy = true
+      this.error = null
+    }
     try {
       const result = await this.caller(procedure, 'arg' in action ? evaluate(action.arg, scope) : undefined)
       if (this.disposed) return
-      this.busy = false
-      await this.run(action.on_result, { ...scope, result })
+      // A refresh that succeeds clears an earlier failure.
+      if (quiet) this.error = null
+      else this.busy = false
+      await this.run(action.on_result, { ...scope, result }, quiet)
     } catch (e) {
       if (this.disposed) return
-      this.busy = false
+      if (!quiet) this.busy = false
       if (isMap(action.on_error)) {
-        await this.run(action.on_error, { ...scope, error: { uri: this.errorUri(e) } })
+        await this.run(action.on_error, { ...scope, error: { uri: this.errorUri(e) } }, quiet)
       } else {
         this.error = e
       }

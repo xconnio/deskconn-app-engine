@@ -46,26 +46,12 @@ layout:
       read: com.deskconn.remotecontrol.audio.ismuted
       toggle: com.deskconn.remotecontrol.audio.togglemute
 
-    - id: previous
-      include: app-engine/blocks/button.yaml
+    - id: media
+      include: app-engine/blocks/media.yaml
       visible:
         bind: context.capabilities.media-player
-      label: Previous
-      icon: skip_previous
-      call: com.deskconn.remotecontrol.mpris.previous
-
-    - id: play-pause
-      include: app-engine/blocks/button.yaml
-      visible:
-        bind: context.capabilities.media-player
-      label: Play / pause
-      icon: play_arrow
-      call: com.deskconn.remotecontrol.mpris.playpause
-
-    - id: next
-      include: app-engine/blocks/button.yaml
-      visible:
-        bind: context.capabilities.media-player
-      label: Next
-      icon: skip_next
-      call: com.deskconn.remotecontrol.mpris.next
+      players: com.deskconn.remotecontrol.mpris.players
+      previous: com.deskconn.remotecontrol.mpris.previous
+      play_pause: com.deskconn.remotecontrol.mpris.playpause
+      next: com.deskconn.remotecontrol.mpris.next
+      every: 5

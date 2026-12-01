@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { manifestIcons } from '../icons'
-import { BlockController, type ErrorUri, type ManifestCaller, type ManifestFileLoader } from '../runtime'
+import { BlockController, primaryPlayer, type ErrorUri, type ManifestCaller, type ManifestFileLoader } from '../runtime'
 
 // A mounted block. It mounts when created and unmounts when removed.
 const props = defineProps<{
@@ -101,6 +101,41 @@ function onConfirm() {
   void controller.activate()
 }
 
+// The media component's player, and its art as a data URL: base64 over JSON, bytes over CBOR.
+const player = computed(() => primaryPlayer(controller.eval(component.value.players), controller.eval(component.value.player)))
+const playerTitle = computed(() => {
+  if (!player.value) return 'No active players'
+  const info = player.value.info
+  return text(info.title) || text(info.identity) || player.value.name
+})
+// MPRIS gives artists as a list.
+const text = (value: unknown) => (Array.isArray(value) ? value.join(', ') : String(value ?? ''))
+const playerDetails = computed(() =>
+  [player.value?.info.artist, player.value?.info.album]
+    .map(text)
+    .filter((value) => value)
+    .join('  ·  '),
+)
+const playerArt = computed(() => {
+  const info = player.value?.info ?? {}
+  const mime = String(info.art_mime_type || 'image/png')
+  const raw: unknown = info.art_data
+  if (typeof raw === 'string' && raw !== '') return `data:${mime};base64,${raw}`
+  const data =
+    raw instanceof Uint8Array
+      ? raw
+      : raw instanceof ArrayBuffer
+        ? new Uint8Array(raw)
+        : Array.isArray(raw) && raw.length > 0 && raw.every((b) => Number.isInteger(b) && b >= 0 && b < 256)
+          ? Uint8Array.from(raw)
+          : undefined
+  if (!data) return undefined
+  // In chunks: spreading a whole image into fromCharCode overflows the call stack.
+  let binary = ''
+  for (let i = 0; i < data.length; i += 8192) binary += String.fromCharCode(...data.subarray(i, i + 8192))
+  return `data:${mime};base64,${btoa(binary)}`
+})
+
 onMounted(() => controller.mount())
 onUnmounted(() => {
   controller.dispose()
@@ -151,5 +186,23 @@ onUnmounted(() => {
     </select>
     <small v-if="error">{{ error }}</small>
   </label>
+  <div v-else-if="component.type === 'media'">
+    <span v-if="controller.busy && !controller.loaded" role="progressbar" />
+    <template v-else>
+      <img v-if="playerArt" :src="playerArt" alt="" width="48" height="48" />
+      <span>{{ playerTitle }}</span>
+      <small v-if="error">{{ error }}</small>
+      <small v-else-if="playerDetails">{{ playerDetails }}</small>
+      <button type="button" :disabled="controller.busy" @click="controller.act('on_previous', { player: player?.name })">
+        Previous
+      </button>
+      <button type="button" :disabled="controller.busy" @click="controller.act('on_play_pause', { player: player?.name })">
+        {{ player?.info.playback_status === 'Playing' ? 'Pause' : 'Play' }}
+      </button>
+      <button type="button" :disabled="controller.busy" @click="controller.act('on_next', { player: player?.name })">
+        Next
+      </button>
+    </template>
+  </div>
   <div v-else>Unsupported component {{ component.type }}</div>
 </template>
