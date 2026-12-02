@@ -1,9 +1,11 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { ManifestApp } from '../src'
+import { ManifestApp, expandBlocks } from '../src'
 import { predefinedBlocks } from '../src/blocks'
 import { exampleManifest } from './exampleApp'
+
+// happy-dom externalizes node: builtins, so take them from the process itself.
+const { readdirSync, readFileSync } = process.getBuiltinModule('node:fs')!
+const { join } = process.getBuiltinModule('node:path')!
 
 /** A test app as written, including app-engine's blocks. */
 function exampleWithIncludes() {
@@ -45,6 +47,14 @@ describe('blocks', () => {
   test('expands included blocks from their fields', () => {
     const app = new ManifestApp(exampleWithIncludes())
     expect(children(app.data)).toEqual(children(exampleManifest()))
+  })
+
+  test('span stays on the child, for the layout', () => {
+    const app = expandBlocks({
+      child: { id: 'wide', span: 2, include: 'app-engine/blocks/text.yaml', label: 'Wide' },
+    })
+    expect(app.child.span).toBe(2)
+    expect(JSON.stringify(app.child.block)).not.toContain('span')
   })
 
   test('leaves out unset fields', () => {

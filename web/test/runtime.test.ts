@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest'
-import { BlockController, ManifestApp, evaluate, expandBlocks, isVisible, primaryPlayer } from '../src'
+import { BlockController, ManifestApp, evaluate, expandBlocks, gridColumns, gridSpan, isVisible, primaryPlayer } from '../src'
 import { CallError, FakeCaller } from './fakeCaller'
 import { exampleManifest } from './exampleApp'
 
@@ -216,6 +216,20 @@ describe('runtime', () => {
     await caller.respond(read, { result: 2 })
     expect(level.state.value).toBe(2)
     level.dispose()
+  })
+
+  test('layout numbers are read leniently', () => {
+    expect(gridColumns(3)).toBe(3)
+    expect(gridColumns('4')).toBe(4)
+    expect(gridColumns(undefined)).toBe(2)
+    expect(gridColumns(9)).toBe(2)
+    expect(gridColumns('wide')).toBe(2)
+    expect(gridSpan(2, 3)).toBe(2)
+    expect(gridSpan('2', 3)).toBe(2)
+    expect(gridSpan(5, 3)).toBe(3)
+    expect(gridSpan(0, 3)).toBe(1)
+    expect(gridSpan(Infinity, 3)).toBe(1)
+    expect(gridSpan(undefined, 3)).toBe(1)
   })
 
   test('ignores responses after unmount', async () => {
