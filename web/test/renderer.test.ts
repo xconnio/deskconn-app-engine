@@ -1,11 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, test, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { ManifestApp, ManifestBlock, ManifestScreen, manifestIcons } from '../src'
 import { FakeCaller } from './fakeCaller'
 import { exampleManifest } from './exampleApp'
+
+// happy-dom externalizes node: builtins, so take them from the process itself.
+const { readFileSync } = process.getBuiltinModule('node:fs')!
+const { join } = process.getBuiltinModule('node:path')!
 
 describe('renderer', () => {
   const app = new ManifestApp(exampleManifest())
@@ -19,6 +21,19 @@ describe('renderer', () => {
     expect(screen.text()).toContain('Ping')
     expect(screen.text()).not.toContain('Turn on')
     expect(caller.calls).toHaveLength(0)
+  })
+
+  test('a child spans columns, at most the grid\'s', () => {
+    const text = (id: string, span?: number) => ({ id, span, block: { component: { type: 'text', label: id } } })
+    const screen = mount(ManifestScreen, {
+      props: {
+        screen: { layout: { type: 'grid', columns: 2, children: [text('a'), text('wide', 2), text('huge', 5)] } },
+        context: {},
+        caller: new FakeCaller().call,
+      },
+    })
+    const spans = screen.findAll('[style*="grid-column"]').map((cell) => cell.attributes('style'))
+    expect(spans).toEqual(['grid-column: span 1;', 'grid-column: span 2;', 'grid-column: span 2;'])
   })
 
   test('buttons call their procedures and show their state', async () => {
@@ -238,7 +253,8 @@ describe('renderer', () => {
   })
 
   test('named icons are exactly icons/names.txt', () => {
-    const names = readFileSync(resolve(__dirname, '../../icons/names.txt'), 'utf8')
+    // Tests run in web/.
+    const names = readFileSync(join(process.cwd(), '..', 'icons', 'names.txt'), 'utf8')
       .split('\n')
       .filter((line) => !line.startsWith('#'))
       .flatMap((line) => line.split(' '))

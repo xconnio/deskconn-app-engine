@@ -52,6 +52,81 @@ void main() {
     expect(caller.calls.last.procedure, 'com.example.ping');
   });
 
+  testWidgets('a child spans columns, and keeps its state as others show or hide', (tester) async {
+    final caller = FakeCaller();
+    Map<String, dynamic> text(String id, String label, {int? span}) => {
+      'id': id,
+      'span': ?span,
+      'visible': {'bind': 'context.$id'},
+      'block': {
+        'state': {'label': label},
+        'component': {
+          'type': 'text',
+          'label': {'bind': 'state.label'},
+        },
+      },
+    };
+    final grid = {
+      'layout': {
+        'type': 'grid',
+        'columns': 2,
+        'children': [text('a', 'A'), text('wide', 'Wide', span: 2), text('b', 'B')],
+      },
+    };
+    Widget screen(Map<String, bool> shown) => MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 400,
+          child: ManifestScreenView(app: app, screen: grid, context: shown, caller: caller.call),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(screen({'a': true, 'wide': true, 'b': true}));
+    // 400 wide, 16 padding each side and a 12 gap: each column is 178, two are 368.
+    expect(tester.getSize(find.widgetWithText(Card, 'A')).width, 178);
+    expect(tester.getSize(find.widgetWithText(Card, 'Wide')).width, 368);
+    // Every row is one cell tall: a one-column block is square, and so tall is the wide one.
+    expect(tester.getSize(find.widgetWithText(Card, 'A')).height, 178);
+    expect(tester.getSize(find.widgetWithText(Card, 'Wide')).height, 178);
+    // The wide child starts its own row, so B follows on the next.
+    expect(
+      tester.getTopLeft(find.widgetWithText(Card, 'B')).dy,
+      greaterThan(tester.getTopLeft(find.widgetWithText(Card, 'Wide')).dy),
+    );
+
+    // Blocks without ids, or sharing one, are keyed by position rather than failing.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ManifestScreenView(
+            app: app,
+            screen: {
+              'layout': {
+                'type': 'grid',
+                'children': [
+                  {...text('a', 'A'), 'id': null},
+                  {...text('a', 'B'), 'id': null},
+                  {...text('a', 'C'), 'id': 'same'},
+                  {...text('a', 'D'), 'id': 'same'},
+                ],
+              },
+            },
+            context: const {'a': true},
+            caller: caller.call,
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('D'), findsOneWidget);
+
+    await tester.pumpWidget(screen({'a': true, 'wide': true, 'b': true}));
+    final wide = tester.state(find.byType(ManifestBlockView).at(1));
+    await tester.pumpWidget(screen({'a': false, 'wide': true, 'b': true}));
+    expect(tester.state(find.byType(ManifestBlockView).first), same(wide));
+  });
+
   testWidgets('text blocks show their label', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

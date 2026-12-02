@@ -327,6 +327,20 @@ void main() {
     level.dispose();
   });
 
+  test('layout numbers are read leniently', () {
+    expect(gridColumns(3), 3);
+    expect(gridColumns('4'), 4);
+    expect(gridColumns(null), 2);
+    expect(gridColumns(9), 2);
+    expect(gridColumns('wide'), 2);
+    expect(gridSpan(2, 3), 2);
+    expect(gridSpan('2', 3), 2);
+    expect(gridSpan(5, 3), 3);
+    expect(gridSpan(0, 3), 1);
+    expect(gridSpan(double.infinity, 3), 1);
+    expect(gridSpan(null, 3), 1);
+  });
+
   test('ignores responses after unmount', () async {
     final light = controller('light');
     unawaited(light.mount());

@@ -47,6 +47,14 @@ void main() {
     expect(children(app.data), children(exampleManifest()));
   });
 
+  test('span stays on the child, for the layout', () {
+    final app = expandBlocks({
+      'child': {'id': 'wide', 'span': 2, 'include': 'app-engine/blocks/text.yaml', 'label': 'Wide'},
+    });
+    expect(app['child']['span'], 2);
+    expect(app['child']['block'].toString(), isNot(contains('span')));
+  });
+
   test('leaves out unset fields', () {
     final app = ManifestApp({
       'screens': {

@@ -41,10 +41,13 @@ class ManifestApp {
 
 const _blocksDirectory = 'app-engine/blocks/';
 
+/// A layout child's own fields, which an included block doesn't take.
+const _layoutFields = {'id', 'visible', 'span'};
+
 /// Returns [app] with each `include: app-engine/blocks/<name>.yaml` replaced by that block
 /// under `block`, filled in from the including map's other fields: each `{param: <field>}`
 /// in the block takes the field's value at that dotted path, and is left out where it isn't
-/// set. The including map keeps only its `id` and `visible`. Unknown blocks are left as they
+/// set. The including map keeps only its `id`, `visible` and `span` (the layout's fields). Unknown blocks are left as they
 /// are, for the renderer to show as unsupported.
 Map<String, dynamic> expandBlocks(Map<String, dynamic> app) {
   final copy = jsonDecode(jsonEncode(app)) as Map<String, dynamic>;
@@ -67,9 +70,9 @@ void _expand(dynamic node) {
   if (template != null) {
     final fields = {
       for (final entry in node.entries)
-        if (entry.key != 'id' && entry.key != 'visible' && entry.key != 'include') entry.key: entry.value,
+        if (!_layoutFields.contains(entry.key) && entry.key != 'include') entry.key: entry.value,
     };
-    node.removeWhere((key, _) => key != 'id' && key != 'visible');
+    node.removeWhere((key, _) => !_layoutFields.contains(key));
     node['block'] = _fill(jsonDecode(jsonEncode(loadYaml(template))), fields).value;
     return;
   }
@@ -143,6 +146,26 @@ dynamic evaluate(dynamic value, Map<String, dynamic> scope) {
     }
   }
   return best;
+}
+
+/// Reads a layout field leniently, as both renderers do: a number or a numeric string, rounded.
+/// Null when it's anything else.
+int? _layoutNumber(dynamic value) {
+  final number = value is num ? value : num.tryParse('${value ?? ''}');
+  return number == null || !number.isFinite ? null : number.round();
+}
+
+/// A grid's `columns`: 1 to 6, 2 when missing or invalid.
+int gridColumns(dynamic columns) {
+  final value = _layoutNumber(columns);
+  return value == null || value < 1 || value > 6 ? 2 : value;
+}
+
+/// How many of a grid's [columns] a child takes: its `span`, 1 when missing or invalid, at
+/// most [columns].
+int gridSpan(dynamic span, int columns) {
+  final value = _layoutNumber(span);
+  return value == null || value < 1 ? 1 : (value > columns ? columns : value);
 }
 
 /// Whether a child with [visible] shows, given the renderer's [context].
