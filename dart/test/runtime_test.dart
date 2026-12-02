@@ -331,7 +331,8 @@ void main() {
     expect(gridColumns(3), 3);
     expect(gridColumns('4'), 4);
     expect(gridColumns(null), 2);
-    expect(gridColumns(9), 2);
+    expect(gridColumns(9), 6);
+    expect(gridColumns(0), 1);
     expect(gridColumns('wide'), 2);
     expect(gridSpan(2, 3), 2);
     expect(gridSpan('2', 3), 2);

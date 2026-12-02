@@ -36,6 +36,31 @@ describe('renderer', () => {
     expect(spans).toEqual(['grid-column: span 1;', 'grid-column: span 2;', 'grid-column: span 2;'])
   })
 
+  test('a block keeps its state as others show or hide, with or without ids', async () => {
+    const text = (id: unknown, show: string, label: string) => ({
+      id,
+      visible: { bind: `context.${show}` },
+      block: { state: { label }, component: { type: 'text', label: { bind: 'state.label' } } },
+    })
+    const screen = mount(ManifestScreen, {
+      props: {
+        screen: {
+          layout: {
+            type: 'grid',
+            children: [text(null, 'a', 'A'), text(null, 'b', 'B'), text(1, 'b', 'C'), text('1', 'b', 'D')],
+          },
+        },
+        context: { a: true, b: true },
+        caller: new FakeCaller().call,
+      },
+    })
+    expect(screen.text()).toContain('D')
+    const b = screen.findAllComponents(ManifestBlock)[1].vm.$.uid
+    await screen.setProps({ context: { a: false, b: true } })
+    expect(screen.findAllComponents(ManifestBlock)[0].vm.$.uid).toBe(b)
+    expect(screen.text()).toBe('BCD')
+  })
+
   test('buttons call their procedures and show their state', async () => {
     const caller = new FakeCaller()
     const screen = render(caller, { ping: true, light: true })

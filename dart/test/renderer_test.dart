@@ -104,11 +104,14 @@ void main() {
             screen: {
               'layout': {
                 'type': 'grid',
+                'columns': 6,
                 'children': [
                   {...text('a', 'A'), 'id': null},
                   {...text('a', 'B'), 'id': null},
                   {...text('a', 'C'), 'id': 'same'},
                   {...text('a', 'D'), 'id': 'same'},
+                  {...text('a', 'E'), 'id': 1},
+                  {...text('a', 'F'), 'id': '1'},
                 ],
               },
             },
@@ -120,6 +123,28 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('D'), findsOneWidget);
+    expect(find.text('F'), findsOneWidget);
+
+    // A block without an id keeps its state as an earlier one without an id shows or hides.
+    final unnamedGrid = {
+      'layout': {
+        'type': 'grid',
+        'children': [
+          {...text('a', 'A'), 'id': null},
+          {...text('b', 'B'), 'id': null},
+        ],
+      },
+    };
+    Widget unnamed(Map<String, bool> shown) => MaterialApp(
+      home: Scaffold(
+        body: ManifestScreenView(app: app, screen: unnamedGrid, context: shown, caller: caller.call),
+      ),
+    );
+    await tester.pumpWidget(unnamed({'a': true, 'b': true}));
+    final b = tester.state(find.byType(ManifestBlockView).at(1));
+    await tester.pumpWidget(unnamed({'a': false, 'b': true}));
+    expect(tester.state(find.byType(ManifestBlockView).first), same(b));
+    expect(find.text('B'), findsOneWidget);
 
     await tester.pumpWidget(screen({'a': true, 'wide': true, 'b': true}));
     final wide = tester.state(find.byType(ManifestBlockView).at(1));

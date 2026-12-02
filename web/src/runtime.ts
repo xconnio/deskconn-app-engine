@@ -171,10 +171,10 @@ function layoutNumber(value: unknown): number | undefined {
   return Number.isFinite(number) ? Math.round(number) : undefined
 }
 
-/** A grid's `columns`: 1 to 6, 2 when missing or invalid. */
+/** A grid's `columns`, clamped to 1 to 6; 2 when missing or invalid. */
 export function gridColumns(columns: unknown): number {
   const value = layoutNumber(columns)
-  return value === undefined || value < 1 || value > 6 ? 2 : value
+  return value === undefined ? 2 : Math.min(Math.max(value, 1), 6)
 }
 
 /** How many of a grid's `columns` a child takes: its `span`, 1 when missing or invalid, at
