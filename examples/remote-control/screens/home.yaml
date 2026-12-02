@@ -24,6 +24,7 @@ layout:
 
     - id: brightness
       include: app-engine/blocks/slider.yaml
+      span: 2
       visible:
         bind: context.capabilities.brightness
       label: Brightness
@@ -48,6 +49,7 @@ layout:
 
     - id: media
       include: app-engine/blocks/media.yaml
+      span: 2
       visible:
         bind: context.capabilities.media-player
       players: com.deskconn.remotecontrol.mpris.players

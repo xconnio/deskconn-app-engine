@@ -56,10 +56,13 @@ export class ManifestApp {
 
 const blocksDirectory = 'app-engine/blocks/'
 
+/** A layout child's own fields, which an included block doesn't take. */
+const layoutFields = new Set(['id', 'visible', 'span'])
+
 /** Returns `app` with each `include: app-engine/blocks/<name>.yaml` replaced by that block
  * under `block`, filled in from the including map's other fields: each `{param: <field>}` in
  * the block takes the field's value at that dotted path, and is left out where it isn't set.
- * The including map keeps only its `id` and `visible`. Unknown blocks are left as they are,
+ * The including map keeps only its `id`, `visible` and `span` (the layout's fields). Unknown blocks are left as they are,
  * for the renderer to show as unsupported. */
 export function expandBlocks(app: Json): Json {
   const copy = structuredClone(app)
@@ -83,7 +86,7 @@ function expand(node: unknown): void {
   if (template !== undefined) {
     const fields: Json = {}
     for (const [key, value] of Object.entries(node)) {
-      if (key === 'id' || key === 'visible') continue
+      if (layoutFields.has(key)) continue
       if (key !== 'include') fields[key] = value
       delete node[key]
     }
@@ -159,6 +162,26 @@ export function primaryPlayer(players: unknown, preferred?: unknown): { name: st
     }
   }
   return best
+}
+
+/** Reads a layout field leniently, as both renderers do: a number or a numeric string, rounded.
+ * Undefined when it's anything else. */
+function layoutNumber(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN
+  return Number.isFinite(number) ? Math.round(number) : undefined
+}
+
+/** A grid's `columns`: 1 to 6, 2 when missing or invalid. */
+export function gridColumns(columns: unknown): number {
+  const value = layoutNumber(columns)
+  return value === undefined || value < 1 || value > 6 ? 2 : value
+}
+
+/** How many of a grid's `columns` a child takes: its `span`, 1 when missing or invalid, at
+ * most `columns`. */
+export function gridSpan(span: unknown, columns: number): number {
+  const value = layoutNumber(span)
+  return value === undefined || value < 1 ? 1 : Math.min(value, columns)
 }
 
 /** Whether a child with `visible` shows, given the renderer's `context`. */

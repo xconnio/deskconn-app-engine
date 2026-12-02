@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,10 @@ import 'icons.dart';
 import 'runtime.dart';
 
 /// Renders a manifest app's [screen]: its layout, and a block for each visible child.
-class ManifestScreenView extends StatelessWidget {
+///
+/// A grid has `columns` (2 by default). A child takes `span` columns (1 by default), and rows
+/// fill left to right. Every row is one cell tall, so one-column blocks are square.
+class ManifestScreenView extends StatefulWidget {
   const ManifestScreenView({
     super.key,
     required this.app,
@@ -30,31 +34,88 @@ class ManifestScreenView extends StatelessWidget {
   final ManifestFileLoader? loadFile;
 
   @override
+  State<ManifestScreenView> createState() => _ManifestScreenViewState();
+}
+
+class _ManifestScreenViewState extends State<ManifestScreenView> {
+  static const _gap = 12.0;
+  static const _padding = 16.0;
+
+  /// The width to lay out in when the screen's own width is unbounded.
+  static const _fallbackWidth = 360.0;
+
+  /// A key per child, so a block keeps its state while others show or hide and it moves to
+  /// another row: by its id, or by its position when the id is missing or repeated.
+  final _keys = <String, GlobalKey>{};
+
+  @override
+  void didUpdateWidget(ManifestScreenView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Another screen's blocks are other blocks, even where their ids match.
+    if (!identical(oldWidget.screen, widget.screen)) _keys.clear();
+  }
+
+  @override
   Widget build(BuildContext buildContext) {
-    final layout = (screen['layout'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final layout = (widget.screen['layout'] as Map?)?.cast<String, dynamic>() ?? const {};
     if (layout['type'] != 'grid') return _Unsupported('layout ${layout['type']}');
 
-    final children = [
-      for (final child in (layout['children'] as List? ?? const []).whereType<Map>())
-        if (isVisible(child['visible'], context)) child.cast<String, dynamic>(),
-    ];
-    return GridView.count(
-      padding: const EdgeInsets.all(16),
-      crossAxisCount: (layout['columns'] as num?)?.toInt().clamp(1, 6) ?? 2,
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      children: [
-        for (final child in children)
-          ManifestBlockView(
-            // Keyed by id so a block keeps its state while others show or hide.
-            key: ValueKey(child['id']),
-            block: (child['block'] as Map?)?.cast<String, dynamic>() ?? const {},
-            context: context,
-            caller: caller,
-            errorUri: errorUri,
-            loadFile: loadFile,
-          ),
-      ],
+    final columns = gridColumns(layout['columns']);
+    final rows = <List<({Map<String, dynamic> child, int span, String key})>>[];
+    final seen = <Object?>{};
+    var used = columns;
+    for (final (i, child) in (layout['children'] as List? ?? const []).whereType<Map>().indexed) {
+      if (!isVisible(child['visible'], widget.context)) continue;
+      final id = child['id'];
+      final key = id == null || !seen.add(id) ? '#$i' : 'id:$id';
+      final span = gridSpan(child['span'], columns);
+      if (used + span > columns) {
+        rows.add([]);
+        used = 0;
+      }
+      rows.last.add((child: child.cast<String, dynamic>(), span: span, key: key));
+      used += span;
+    }
+    final keys = {for (final row in rows) ...row.map((cell) => cell.key)};
+    _keys.removeWhere((key, _) => !keys.contains(key));
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.hasBoundedWidth ? constraints.maxWidth : _fallbackWidth;
+        final cell = max(0.0, (width - 2 * _padding - _gap * (columns - 1)) / columns);
+        return ListView(
+          padding: const EdgeInsets.all(_padding),
+          children: [
+            for (final (i, row) in rows.indexed)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : _gap),
+                // Every row is one cell tall: blocks fit their content to it.
+                child: SizedBox(
+                  height: cell,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (j, (:child, :span, :key)) in row.indexed) ...[
+                        if (j > 0) const SizedBox(width: _gap),
+                        SizedBox(
+                          width: cell * span + _gap * (span - 1),
+                          child: ManifestBlockView(
+                            key: _keys.putIfAbsent(key, GlobalKey.new),
+                            block: (child['block'] as Map?)?.cast<String, dynamic>() ?? const {},
+                            context: widget.context,
+                            caller: widget.caller,
+                            errorUri: widget.errorUri,
+                            loadFile: widget.loadFile,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
