@@ -16,19 +16,18 @@ const props = defineProps<{
 
 const layout = computed(() => props.screen.layout ?? {})
 const columns = computed(() => gridColumns(layout.value.columns))
-// Each child's key: its id, or its position when the id is missing or repeated.
-const keys = computed(() => {
-  const seen = new Set<unknown>()
-  return children.value.map((child, i) => {
+// The visible children, each with its key: its id, or its position when the id is missing or
+// repeated. Keys come from every child, shown or not, so a block's key never changes as others
+// show or hide.
+const children = computed(() => {
+  const seen = new Set<string>()
+  return ((layout.value.children ?? []) as Record<string, any>[]).flatMap((child, i) => {
     const id = child.id
-    if (id === undefined || id === null || seen.has(id)) return `#${i}`
-    seen.add(id)
-    return `id:${String(id)}`
+    const idKey = `id:${String(id)}`
+    const key = id === undefined || id === null || seen.has(idKey) ? `#${i}` : (seen.add(idKey), idKey)
+    return isVisible(child.visible, props.context) ? [{ child, key }] : []
   })
 })
-const children = computed(() =>
-  ((layout.value.children ?? []) as Record<string, any>[]).filter((child) => isVisible(child.visible, props.context)),
-)
 </script>
 
 <template>
@@ -45,8 +44,8 @@ const children = computed(() =>
     >
       <!-- Keyed by id so a block keeps its state while others show or hide. -->
       <ManifestBlock
-        v-for="(child, i) in children"
-        :key="keys[i]"
+        v-for="{ child, key } in children"
+        :key="key"
         :style="{ gridColumn: `span ${gridSpan(child.span, columns)}` }"
         :block="child.block ?? {}"
         :context="context"

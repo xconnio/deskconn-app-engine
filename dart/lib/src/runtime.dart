@@ -155,10 +155,10 @@ int? _layoutNumber(dynamic value) {
   return number == null || !number.isFinite ? null : number.round();
 }
 
-/// A grid's `columns`: 1 to 6, 2 when missing or invalid.
+/// A grid's `columns`, clamped to 1 to 6; 2 when missing or invalid.
 int gridColumns(dynamic columns) {
   final value = _layoutNumber(columns);
-  return value == null || value < 1 || value > 6 ? 2 : value;
+  return value == null ? 2 : value.clamp(1, 6);
 }
 
 /// How many of a grid's [columns] a child takes: its `span`, 1 when missing or invalid, at

@@ -62,12 +62,14 @@ class _ManifestScreenViewState extends State<ManifestScreenView> {
 
     final columns = gridColumns(layout['columns']);
     final rows = <List<({Map<String, dynamic> child, int span, String key})>>[];
-    final seen = <Object?>{};
+    // Keys come from every child, shown or not, so a block's key never changes as others show or hide.
+    final seen = <String>{};
     var used = columns;
-    for (final (i, child) in (layout['children'] as List? ?? const []).whereType<Map>().indexed) {
-      if (!isVisible(child['visible'], widget.context)) continue;
+    for (final (i, child) in (layout['children'] as List? ?? const []).indexed) {
+      if (child is! Map) continue;
       final id = child['id'];
-      final key = id == null || !seen.add(id) ? '#$i' : 'id:$id';
+      final key = id == null || !seen.add('id:$id') ? '#$i' : 'id:$id';
+      if (!isVisible(child['visible'], widget.context)) continue;
       final span = gridSpan(child['span'], columns);
       if (used + span > columns) {
         rows.add([]);
